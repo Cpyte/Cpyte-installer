@@ -31,6 +31,7 @@ from PyQt6.QtWidgets import (
 
 from installer.installer.catalog import default_catalog
 from installer.installer.engine import (
+    attempt_install_system_toolchain,
     cpm_command_available,
     list_installed_cpyte_related,
     pip_install_specs,
@@ -420,13 +421,15 @@ class MainWindow(QMainWindow):
         root.addWidget(header)
 
         warn = QLabel(
-            "<b>This installer does not install clang, C standard libraries, GMP, MPFR, or OpenSSL.</b> "
-            "Cpyte and many packages require them on your system. Use the guidance below."
+            "<b>This installer can attempt to install clang/LLVM and common build libs</b> "
+            "(GMP/MPFR/OpenSSL where available via your system package manager). "
+            "On some systems you may be prompted for a password or administrator approval. "
+            "If automatic install is not supported, follow the manual commands below."
         )
         warn.setWordWrap(True)
         warn.setStyleSheet(
-            "background-color: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; "
-            "padding: 12px; color: #92400e;"
+            "background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; "
+            "padding: 12px; color: #1e3a8a;"
         )
         root.addWidget(warn)
 
@@ -444,12 +447,27 @@ class MainWindow(QMainWindow):
         body.setStyleSheet("color: #374151; line-height: 1.4;")
         root.addWidget(body)
 
-        root.addWidget(QLabel("<b>Suggested commands (review before running)</b>"))
+        tc_actions = QHBoxLayout()
+        self._btn_install_tc = QPushButton("Install / update toolchain (auto)")
+        self._btn_install_tc.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_install_tc.clicked.connect(self._on_install_toolchain_clicked)
+        tc_actions.addWidget(self._btn_install_tc)
+        tc_actions.addStretch(1)
+        root.addLayout(tc_actions)
+
+        root.addWidget(QLabel("<b>Suggested manual commands (review before running)</b>"))
         cmds = QPlainTextEdit()
         cmds.setReadOnly(True)
         cmds.setPlainText("\n".join(hints.commands))
-        cmds.setMaximumHeight(220)
+        cmds.setMaximumHeight(160)
         root.addWidget(cmds)
+
+        root.addWidget(QLabel("Toolchain install output"))
+        self._toolchain_log = QPlainTextEdit()
+        self._toolchain_log.setReadOnly(True)
+        self._toolchain_log.setPlaceholderText("Toolchain installation output will appear here…")
+        self._toolchain_log.setMinimumHeight(140)
+        root.addWidget(self._toolchain_log)
 
         info = QLabel(
             f"<b>Detected</b><br>"
@@ -506,6 +524,45 @@ class MainWindow(QMainWindow):
             self._mgr_table.insertRow(i)
             self._mgr_table.setItem(i, 0, QTableWidgetItem(name))
             self._mgr_table.setItem(i, 1, QTableWidgetItem(ver))
+
+    def _append_toolchain_log(self, text: str):
+        if hasattr(self, "_toolchain_log"):
+            self._toolchain_log.appendPlainText(text)
+            sb = self._toolchain_log.verticalScrollBar()
+            sb.setValue(sb.maximum())
+
+    def _on_install_toolchain_clicked(self):
+        if self._worker and self._worker.isRunning():
+            QMessageBox.warning(self, "Operation in progress", "Another operation is running.")
+            return
+        self._profile = collect_system_profile()
+
+        def run(log: Callable[[str], None]) -> bool:
+            res = attempt_install_system_toolchain(self._profile.os_name, self._profile.is_admin, log=log)
+            return res.ok
+
+        self._btn_install_tc.setEnabled(False)
+        if hasattr(self, "_toolchain_log"):
+            self._toolchain_log.clear()
+
+        def done(ok: bool, _summary: str):
+            self._btn_install_tc.setEnabled(True)
+            self._profile = collect_system_profile()
+            if ok:
+                QMessageBox.information(
+                    self,
+                    "Toolchain",
+                    "Toolchain install commands completed successfully (if packages were available). "
+                    "Restart your terminal/app and verify `clang --version`.",
+                )
+            else:
+                QMessageBox.warning(self, "Toolchain", "Toolchain install did not complete successfully. Check the output log.")
+            self._worker = None
+
+        self._worker = WorkerThread(run, "Toolchain install")
+        self._worker.log.connect(self._append_toolchain_log)
+        self._worker.finished_ok.connect(done)
+        self._worker.start()
 
     def _on_install_clicked(self):
         if self._worker and self._worker.isRunning():

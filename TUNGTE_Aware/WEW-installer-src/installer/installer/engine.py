@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -156,3 +157,70 @@ def run_cpm_add(
         return RunResult(ok=False, returncode=127, command=["cpm"])
     cmd = [cpm, "add", cpm_spec]
     return run_cmd(cmd, log=log, cwd=project_dir)
+
+
+def attempt_install_system_toolchain(
+    os_name: str,
+    is_admin: bool,
+    log: LogFn | None = None,
+) -> RunResult:
+    """Best-effort install of clang + GMP/MPFR dev libs. May require admin/sudo."""
+    _log(log, f"Attempting toolchain install for OS={os_name} (admin/root={is_admin})")
+
+    if os_name == "linux":
+        if shutil.which("apt-get"):
+            if not is_admin:
+                _log(log, "Note: apt-get typically needs sudo; commands will be run with sudo if available.")
+            sudo = ["sudo"] if (not is_admin and shutil.which("sudo")) else (["sudo"] if is_admin and shutil.which("sudo") else [])
+            # Try common package names (Debian/Ubuntu style)
+            cmds = [
+                sudo + ["apt-get", "update"],
+                sudo + ["apt-get", "install", "-y", "clang", "llvm", "libgmp-dev", "libmpfr-dev"],
+            ]
+            for c in cmds:
+                res = run_cmd(c, log=log)
+                if not res.ok and c[1:3] == ["apt-get", "update"]:
+                    _log(log, "apt-get update failed; continuing with install attempt...")
+                    continue
+                if not res.ok:
+                    return res
+            return RunResult(ok=True, returncode=0, command=cmds[-1])
+        if shutil.which("dnf"):
+            if not is_admin and shutil.which("sudo"):
+                base = ["sudo"]
+            elif is_admin or shutil.which("sudo"):
+                base = ["sudo"]
+            else:
+                base = []
+            res = run_cmd(base + ["dnf", "install", "-y", "clang", "llvm", "gmp-devel", "mpfr-devel"], log=log)
+            return res
+        if shutil.which("pacman"):
+            base = ["sudo"] if (shutil.which("sudo") and not is_admin) else []
+            res = run_cmd(base + ["pacman", "-Sy", "--noconfirm", "clang", "llvm", "gmp", "mpfr"], log=log)
+            return res
+        _log(log, "No supported Linux package manager found (apt-get/dnf/pacman). Install clang + GMP/MPFR manually.")
+        return RunResult(ok=False, returncode=1, command=[])
+
+    if os_name == "macos":
+        brew = shutil.which("brew")
+        if not brew:
+            _log(log, "Homebrew not found. Install Homebrew first, then run: brew install llvm gmp mpfr openssl")
+            return RunResult(ok=False, returncode=1, command=[])
+        res = run_cmd([brew, "install", "llvm", "gmp", "mpfr", "openssl"], log=log)
+        return res
+
+    if os_name == "windows":
+        if shutil.which("winget"):
+            _log(log, "Attempting: winget install -e --id LLVM.LLVM (may require confirmation).")
+            res = run_cmd(["winget", "install", "-e", "--id", "LLVM.LLVM", "--accept-package-agreements", "--accept-source-agreements"], log=log)
+            if not res.ok:
+                _log(log, "winget failed. You can also try: choco install llvm  (and install GMP/MPFR via vcpkg/MSYS2).")
+            return res
+        if shutil.which("choco"):
+            res = run_cmd(["choco", "install", "llvm", "-y"], log=log)
+            return res
+        _log(log, "No winget/choco found. Install LLVM/Clang manually from https://releases.llvm.org/ and GMP/MPFR (e.g. vcpkg/MSYS2).")
+        return RunResult(ok=False, returncode=1, command=[])
+
+    _log(log, "Unsupported OS for automatic toolchain install.")
+    return RunResult(ok=False, returncode=1, command=[])

@@ -34,7 +34,7 @@ jobs:
             pyinstaller_name: cpyte-installer
           - os_name: windows
             runner: windows-latest
-            artifact_name: cpyte-installer-windows-x64
+            artifact_name: cpyte-installer-windows-x64.exe
             pyinstaller_name: cpyte-installer.exe
 
     steps:

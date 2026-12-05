@@ -23,7 +23,9 @@ def default_catalog() -> list[InstallItem]:
     Policy (per project direction): everything except **cpyte** and a working
     **C toolchain (clang + C standard library/ISO C environment)** is optional.
     - **cpyte** is required (installed here via pip).
-    - **clang + C ISO/C stdlib**: not installed by this app; see the Toolchain tab.
+    - **clang + C ISO/C stdlib**: required to compile, installed from the
+      Toolchain tab (auto-install via package manager, Homebrew, or the
+      official LLVM binary).
     - **cpyte-cpm** and **CPM packages** are optional.
     """
     return [

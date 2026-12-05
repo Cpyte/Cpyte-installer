@@ -12,7 +12,15 @@ Cross-platform (Windows / Linux / macOS) **one-shot GUI installer** for the Cpyt
 - **Required:** `cpyte` (compiler, provides `cpy`)
 - **Optional (everything else):** `cpyte-cpm` (provides `cpm`) and CPM packages via `cpm add` (e.g. `@std/math`, `@std/random`, `@std/collections`) into a directory you choose
 
-**Not bundled / not installed by this app:** a **C toolchain** (clang + C standard library/ISO C environment), plus GMP/MPFR/OpenSSL as needed. The **Toolchain** tab shows OS-specific guidance.
+A working **C toolchain** (clang + C standard library/ISO C environment) is required to compile programs. The **Toolchain** tab can install it for you:
+
+- **Linux (mutable distro):** apt/dnf/pacman (with `pkexec` for a desktop password prompt when needed) for `clang`, `llvm`, and optionally GMP/MPFR/OpenSSL dev packages.
+- **Linux (immutable: Bazzite / Silverblue / Kinoite / CoreOS):** `rpm-ostree install` only when explicitly system-scoped (requires a reboot); otherwise a per-user Homebrew install (`brew install llvm gmp mpfr openssl`) or the **official LLVM binary** extracted to `~/.local/share/cpyte-installer/llvm` and linked into `~/.local/bin`.
+- **macOS:** Homebrew (`brew install llvm gmp mpfr openssl`), with LLVM tools linked into `~/.local/bin`.
+- **Windows:** winget, then choco, then the official LLVM binary in `%LOCALAPPDATA%\cpyte-installer` added to the user PATH; GMP/MPFR/OpenSSL via vcpkg when available.
+
+Home/User scope avoids administrator rights by preferring Homebrew or the per-user LLVM binary. Cpyte discovers GMP/MPFR headers through `brew --prefix`, so the Homebrew packages are enough on immutable distros.
+
 
 ## UI
 
@@ -46,7 +54,8 @@ Workflow: `.github/workflows/build-and-release.yml` (in the `WEW-installer` repo
   - `cpyte-installer-linux-x64`
   - `cpyte-installer-macos-arm64`
   - `cpyte-installer-windows-x64.exe`
-- **Manual run**: Actions → “Build installer (PyInstaller) and release” → Run workflow, set `tag` (e.g. `v0.1.0`) to upload into that existing/new release.
+- **Push to `main`** builds the three artifacts (Actions → run → Artifacts) without publishing a release.
+- **Manual run**: Actions → “Build installer (PyInstaller) and release” → Run workflow, set `tag` (e.g. `v0.1.0`) to upload into that existing/new release; leave it empty to build without publishing.
 
 If your default branch/repo settings require it, ensure the workflow has `contents: write` (the file sets it). Note: this workflow is meant for the **`WEW-installer` Git repository** (not committed into `WEW`).
 

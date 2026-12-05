@@ -255,8 +255,8 @@ class MainWindow(QMainWindow):
         intro = QLabel(
             "<b>Required:</b> <span style='color:#059669;'>cpyte</span> (compiler, <code>cpy</code>). "
             "All other components listed below are <b>optional</b>. "
-            "A working <b>clang + C standard library (ISO C)</b> is <i>not</i> installed by this app — "
-            "see the <b>Toolchain</b> tab."
+            "A working <b>clang + C standard library (ISO C)</b> is required to compile programs — "
+            "the <b>Toolchain</b> tab can install clang/LLVM and GMP/MPFR/OpenSSL for you."
         )
         intro.setWordWrap(True)
         intro.setStyleSheet(
@@ -410,7 +410,12 @@ class MainWindow(QMainWindow):
         root.setContentsMargins(20, 20, 20, 20)
         root.setSpacing(16)
 
-        hints = hints_for_os(self._profile.os_name)
+        hints = hints_for_os(
+            self._profile.os_name,
+            os_id=self._profile.os_id,
+            is_immutable=self._profile.is_immutable,
+            brew_path=self._profile.brew_found,
+        )
 
         header = QLabel("Toolchain & system notes")
         hf = QFont()
@@ -421,9 +426,9 @@ class MainWindow(QMainWindow):
         root.addWidget(header)
 
         warn = QLabel(
-            "<b>This installer can attempt to install clang/LLVM and common build libs</b> "
-            "(GMP/MPFR/OpenSSL where available via your system package manager). "
-            "On some systems you may be prompted for a password or administrator approval. "
+            "<b>This installer can install clang/LLVM and common build libraries</b> "
+            "(GMP/MPFR/OpenSSL) for you. System-wide installs may show a password/administrator "
+            "prompt; Home/User scope avoids that by using Homebrew or the official LLVM binary. "
             "If automatic install is not supported, follow the manual commands below."
         )
         warn.setWordWrap(True)
@@ -447,11 +452,41 @@ class MainWindow(QMainWindow):
         body.setStyleSheet("color: #374151; line-height: 1.4;")
         root.addWidget(body)
 
+        scope_box = QGroupBox("Toolchain install options")
+        scope_layout = QVBoxLayout(scope_box)
+        scope_layout.setSpacing(6)
+        self._chk_tc_libs = QCheckBox(
+            "Also install GMP / MPFR / OpenSSL development libraries (recommended for big numbers and crypto)"
+        )
+        self._chk_tc_libs.setChecked(True)
+        self._chk_tc_binary = QCheckBox(
+            "Allow downloading the official LLVM binary (per-user, no administrator rights)"
+        )
+        self._chk_tc_binary.setChecked(True)
+        scope_layout.addWidget(self._chk_tc_libs)
+        scope_layout.addWidget(self._chk_tc_binary)
+        if self._profile.is_immutable:
+            imm = QLabel(
+                "Immutable OS detected: system packages need <code>rpm-ostree install</code> and a "
+                "reboot. Home/User scope uses Homebrew or the LLVM binary instead."
+            )
+            imm.setWordWrap(True)
+            imm.setStyleSheet(
+                "background-color: #fefce8; border: 1px solid #fde047; border-radius: 6px; "
+                "padding: 8px; color: #713f12; font-weight: normal;"
+            )
+            scope_layout.addWidget(imm)
+        root.addWidget(scope_box)
+
         tc_actions = QHBoxLayout()
         self._btn_install_tc = QPushButton("Install / update toolchain (auto)")
         self._btn_install_tc.setCursor(Qt.CursorShape.PointingHandCursor)
         self._btn_install_tc.clicked.connect(self._on_install_toolchain_clicked)
+        btn_tc_refresh = QPushButton("Refresh detection")
+        btn_tc_refresh.setObjectName("secondaryBtn")
+        btn_tc_refresh.clicked.connect(self._on_refresh)
         tc_actions.addWidget(self._btn_install_tc)
+        tc_actions.addWidget(btn_tc_refresh)
         tc_actions.addStretch(1)
         root.addLayout(tc_actions)
 
@@ -459,7 +494,7 @@ class MainWindow(QMainWindow):
         cmds = QPlainTextEdit()
         cmds.setReadOnly(True)
         cmds.setPlainText("\n".join(hints.commands))
-        cmds.setMaximumHeight(160)
+        cmds.setMaximumHeight(140)
         root.addWidget(cmds)
 
         root.addWidget(QLabel("Toolchain install output"))
@@ -469,23 +504,40 @@ class MainWindow(QMainWindow):
         self._toolchain_log.setMinimumHeight(140)
         root.addWidget(self._toolchain_log)
 
-        info = QLabel(
-            f"<b>Detected</b><br>"
-            f"OS: {self._profile.os_pretty} ({self._profile.arch})<br>"
-            f"Python: {self._profile.python_exe}<br>"
-            f"Administrator/root: {'yes' if self._profile.is_admin else 'no'}<br>"
-            f"clang: {self._profile.clang_found or 'not found'}<br>"
-            f"gcc/cc: {self._profile.gcc_found or 'not found'}<br>"
-            f"Homebrew: {'yes' if self._profile.brew_found else 'no'} · "
-            f"apt: {self._profile.apt_found} · dnf: {self._profile.dnf_found} · pacman: {self._profile.pacman_found}<br>"
-            f"winget: {self._profile.winget_found} · choco: {self._profile.choco_found}"
-        )
-        info.setWordWrap(True)
-        info.setTextFormat(Qt.TextFormat.RichText)
-        info.setStyleSheet("color: #4b5563;")
-        root.addWidget(info)
+        self._tc_info = QLabel()
+        self._tc_info.setWordWrap(True)
+        self._tc_info.setTextFormat(Qt.TextFormat.RichText)
+        self._tc_info.setStyleSheet("color: #4b5563;")
+        root.addWidget(self._tc_info)
+        self._update_toolchain_info()
         root.addStretch(1)
         return w
+
+    def _update_toolchain_info(self):
+        if not hasattr(self, "_tc_info"):
+            return
+        p = self._profile
+        bits = [
+            f"<b>Detected</b><br>",
+            f"OS: {p.os_pretty} ({p.arch})"
+            + (f" · id: {p.os_id}" if p.os_id else "")
+            + (" · <b>immutable</b>" if p.is_immutable else "")
+            + "<br>",
+            f"Python: {p.python_exe}<br>",
+            f"Administrator/root: {'yes' if p.is_admin else 'no'}<br>",
+            f"clang: {p.clang_found or 'not found'}<br>",
+            f"gcc/cc: {p.gcc_found or 'not found'}<br>",
+            f"Homebrew: {p.brew_found or 'not found'}<br>",
+            f"apt: {p.apt_found} · dnf: {p.dnf_found} · pacman: {p.pacman_found}"
+            + (f" · rpm-ostree: {p.rpm_ostree_found}" if p.os_name == "linux" else "")
+            + "<br>",
+            f"winget: {p.winget_found} · choco: {p.choco_found} · vcpkg: {p.vcpkg_found}<br>",
+            f"Headers — gmp.h: {'yes' if p.gmp_header_found else 'no'} · "
+            f"mpfr.h: {'yes' if p.mpfr_header_found else 'no'} · "
+            f"openssl/ssl.h: {'yes' if p.openssl_header_found else 'no'}",
+        ]
+        self._tc_info.setText("".join(bits))
+
 
     def _browse_project(self):
         d = QFileDialog.getExistingDirectory(self, "Select project directory", self._proj_edit.text())
@@ -509,12 +561,15 @@ class MainWindow(QMainWindow):
 
     def _on_refresh(self):
         self._profile = collect_system_profile()
+        self._update_toolchain_info()
         QMessageBox.information(
             self,
             "System information refreshed",
             f"Detected: {self._profile.os_pretty} ({self._profile.arch})\n\n"
             f"clang: {self._profile.clang_found or 'not found'}\n"
-            f"gcc/cc: {self._profile.gcc_found or 'not found'}",
+            f"gcc/cc: {self._profile.gcc_found or 'not found'}\n"
+            f"GMP/MPFR headers: {'yes' if self._profile.gmp_header_found else 'no'} / "
+            f"{'yes' if self._profile.mpfr_header_found else 'no'}",
         )
 
     def _refresh_manager_table(self):
@@ -536,9 +591,69 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Operation in progress", "Another operation is running.")
             return
         self._profile = collect_system_profile()
+        self._update_toolchain_info()
+
+        p = self._profile
+        scope = self._selected_scope()
+        install_libs = self._chk_tc_libs.isChecked()
+        allow_binary = self._chk_tc_binary.isChecked()
+
+        if p.os_name == "linux":
+            if p.is_immutable and scope == "system":
+                plan = (
+                    "This looks like an immutable OS. A System-wide install uses "
+                    "`rpm-ostree install` and needs a reboot; if that is not possible, "
+                    "the installer falls back to a per-user install."
+                )
+            elif scope == "system":
+                plan = (
+                    "System-wide install: the package manager (apt/dnf/pacman) will be used, "
+                    "which may show a password/administrator prompt."
+                )
+            else:
+                plan = (
+                    "Home/User install: Homebrew (if available) or the official LLVM binary "
+                    "will be installed per-user — no administrator rights required."
+                )
+        elif p.os_name == "macos":
+            plan = "macOS: Homebrew will be used (per-user, no administrator rights)."
+        elif p.os_name == "windows":
+            plan = (
+                "Windows: winget (then choco) will be tried; if neither is available, the "
+                "official LLVM binary is installed per-user and added to PATH."
+            )
+        else:
+            plan = "Automatic installation is not supported on this OS."
+
+        detail = [
+            f"OS: {p.os_pretty} ({p.arch})",
+            f"Scope: {'System-wide' if scope == 'system' else 'Home/User'}",
+            f"GMP/MPFR/OpenSSL libraries: {'yes' if install_libs else 'no'}",
+            f"Official LLVM binary fallback: {'allowed' if allow_binary else 'not allowed'}",
+            "",
+            plan,
+        ]
+        ret = QMessageBox.question(
+            self,
+            "Install toolchain",
+            "\n".join(detail),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if ret != QMessageBox.StandardButton.Yes:
+            return
 
         def run(log: Callable[[str], None]) -> bool:
-            res = attempt_install_system_toolchain(self._profile.os_name, self._profile.is_admin, log=log)
+            res = attempt_install_system_toolchain(
+                p.os_name,
+                p.is_admin,
+                log=log,
+                scope=scope,
+                install_libs=install_libs,
+                allow_binary_fallback=allow_binary,
+                is_immutable=p.is_immutable,
+                os_id=p.os_id,
+            )
             return res.ok
 
         self._btn_install_tc.setEnabled(False)
@@ -548,15 +663,23 @@ class MainWindow(QMainWindow):
         def done(ok: bool, _summary: str):
             self._btn_install_tc.setEnabled(True)
             self._profile = collect_system_profile()
+            self._update_toolchain_info()
+            clang = self._profile.clang_found
             if ok:
                 QMessageBox.information(
                     self,
                     "Toolchain",
-                    "Toolchain install commands completed successfully (if packages were available). "
-                    "Restart your terminal/app and verify `clang --version`.",
+                    "Toolchain installation finished.\n\n"
+                    f"clang: {clang or 'not found yet (a reboot may be required for rpm-ostree installs)'}\n\n"
+                    "Open a new terminal before using `cpy` so the updated PATH is visible.",
                 )
             else:
-                QMessageBox.warning(self, "Toolchain", "Toolchain install did not complete successfully. Check the output log.")
+                QMessageBox.warning(
+                    self,
+                    "Toolchain",
+                    "Toolchain install did not complete successfully. Check the output log, "
+                    "or install clang manually using the commands above.",
+                )
             self._worker = None
 
         self._worker = WorkerThread(run, "Toolchain install")

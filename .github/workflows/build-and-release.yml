@@ -2,12 +2,14 @@ name: Build installer (PyInstaller) and release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag to attach release assets to (e.g. v0.1.0). Required when not pushing a tag."
+        description: "Tag to attach release assets to (e.g. v0.1.0). Leave empty to build without publishing a release."
         required: false
         default: ""
 
@@ -84,6 +86,9 @@ jobs:
   release:
     name: Create GitHub Release and upload assets
     needs: build
+    # Build on every main push, but publish only for tags or a manual run
+    # where an explicit tag was supplied.
+    if: ${{ github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.tag != '') }}
     runs-on: ubuntu-latest
     steps:
       - name: Download all build artifacts

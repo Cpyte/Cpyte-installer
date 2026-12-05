@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cpyte-ecosystem-installer"
+version = "0.1.0"
+description = "One-shot GUI installer and version manager for the Cpyte ecosystem"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Cpyte" }]
+dependencies = [
+  "PyQt6>=6.6",
+  "requests>=2.31",
+  "packaging>=23.0",
+]
+
+[project.optional-dependencies]
+build = ["pyinstaller>=6.0"]
+
+[project.scripts]
+cpyte-installer = "installer.app:main"
+cery_installer_gui = "installer.app:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["installer*"]

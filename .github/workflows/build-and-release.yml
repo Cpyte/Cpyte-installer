@@ -1,0 +1,112 @@
+name: Build installer (PyInstaller) and release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to attach release assets to (e.g. v0.1.0). Required when not pushing a tag."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.os_name }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os_name: linux
+            runner: ubuntu-latest
+            artifact_name: cpyte-installer-linux-x64
+            pyinstaller_name: cpyte-installer
+          - os_name: macos
+            runner: macos-latest
+            artifact_name: cpyte-installer-macos-arm64
+            pyinstaller_name: cpyte-installer
+          - os_name: windows
+            runner: windows-latest
+            artifact_name: cpyte-installer-windows-x64
+            pyinstaller_name: cpyte-installer.exe
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build dependencies
+        working-directory: TUNGTE_Aware/WEW-installer-src
+        run: python -m pip install -U pip setuptools wheel && python -m pip install -e ".[build]"
+
+      - name: Build with PyInstaller (Linux/macOS)
+        if: runner.os != 'Windows'
+        working-directory: TUNGTE_Aware/WEW-installer-src
+        run: |
+          pyinstaller --noconfirm --onefile --windowed --name cpyte-installer --collect-all installer installer/app.py
+
+      - name: Build with PyInstaller (Windows)
+        if: runner.os == 'Windows'
+        working-directory: TUNGTE_Aware/WEW-installer-src
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --onefile --windowed --name cpyte-installer --collect-all installer installer/app.py
+
+      - name: Prepare release asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release_out
+          src="TUNGTE_Aware/WEW-installer-src/dist/${{ matrix.pyinstaller_name }}"
+          if [ ! -f "$src" ]; then
+            echo "Expected binary not found: $src"
+            ls -la TUNGTE_Aware/WEW-installer-src/dist || true
+            exit 1
+          fi
+          cp "$src" "release_out/${{ matrix.artifact_name }}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: release_out/${{ matrix.artifact_name }}
+          if-no-files-found: error
+
+  release:
+    name: Create GitHub Release and upload assets
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-artifacts
+
+      - name: Flatten artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p release_assets
+          find dist-artifacts -type f -print0 | while IFS= read -r -d '' f; do
+            cp "$f" "release_assets/$(basename "$f")"
+          done
+          ls -la release_assets
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          name: Cpyte Installer ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          draft: false
+          prerelease: false
+          files: release_assets/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

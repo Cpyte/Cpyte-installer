@@ -44,7 +44,9 @@ On the target OS, from repo root:
 - Linux/macOS: `bash scripts/build_pyinstaller.sh`
 - Windows (PowerShell): `powershell -ExecutionPolicy Bypass -File scripts/build_pyinstaller.ps1`
 
-Output is under `TUNGTE_Aware/WEW-installer-src/dist/`.
+Both scripts build `TUNGTE_Aware/WEW-installer-src/cpyte-installer.spec`; output is under `TUNGTE_Aware/WEW-installer-src/dist/`.
+
+The spec deliberately **excludes the bundled `libfontconfig`** so the host's copy parses the host's `/etc/fonts` configuration. Bundling the (older) build-machine fontconfig made the app print `invalid attribute 'xsi:nil'` warnings on every fontconfig file on newer Fedora-family distros (Bazzite, Fedora 45). Every desktop that can run the Qt xcb plugin already ships fontconfig, so the host copy is always available.
 
 ## CI / GitHub Releases
 

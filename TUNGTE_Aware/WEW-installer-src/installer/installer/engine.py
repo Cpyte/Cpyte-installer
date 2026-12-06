@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from .catalog import InstallItem
+from .hostpython import host_python
 
 
 LogFn = Callable[[str], None]
@@ -111,6 +112,7 @@ def _quote(s: str) -> str:
     return s
 
 
+
 def pip_install_specs(
     specs: Iterable[str],
     scope: str,
@@ -122,7 +124,7 @@ def pip_install_specs(
     if not spec_list:
         return RunResult(ok=True, returncode=0, command=[])
 
-    cmd = [sys.executable, "-m", "pip", "install", "--upgrade"]
+    cmd = [host_python(), "-m", "pip", "install", "--upgrade"]
     if scope == "user":
         cmd.append("--user")
     elif scope != "system":
@@ -139,15 +141,15 @@ def pip_uninstall_packages(packages: Iterable[str], log: LogFn | None = None) ->
     pkgs = [p for p in packages if p.strip()]
     if not pkgs:
         return RunResult(ok=True, returncode=0, command=[])
-    cmd = [sys.executable, "-m", "pip", "uninstall", "-y", *pkgs]
+    cmd = [host_python(), "-m", "pip", "uninstall", "-y", *pkgs]
     return run_cmd(cmd, log=log)
 
 
 def list_installed_cpyte_related(log: LogFn | None = None) -> list[tuple[str, str]]:
-    """Return (name, version) for installed packages that look related (this Python env)."""
+    """Return (name, version) for installed packages related to Cpyte (host Python env)."""
     import json
 
-    cmd = [sys.executable, "-m", "pip", "list", "--format", "json"]
+    cmd = [host_python(), "-m", "pip", "list", "--format", "json"]
     try:
         proc = subprocess.run(cmd, text=True, capture_output=True, check=False)
     except Exception as e:

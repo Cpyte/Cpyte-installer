@@ -16,14 +16,16 @@ class SystemProfile:
     is_admin: bool
     python_exe: str
     pip_available: bool
-    clang_found: str | None
-    gcc_found: str | None
-    brew_found: str | None
-    apt_found: bool
-    dnf_found: bool
-    pacman_found: bool
-    winget_found: bool
-    choco_found: bool
+    host_python_exe: str = ""
+    host_pip_available: bool = True
+    clang_found: str | None = None
+    gcc_found: str | None = None
+    brew_found: str | None = None
+    apt_found: bool = False
+    dnf_found: bool = False
+    pacman_found: bool = False
+    winget_found: bool = False
+    choco_found: bool = False
     # Linux / immutable-distro details. All have defaults so callers that
     # construct a profile manually keep working.
     os_id: str = ""
@@ -195,7 +197,6 @@ def collect_system_profile() -> SystemProfile:
         os_id = (rel.get("ID") or "").lower()
         os_like = (rel.get("ID_LIKE") or "").lower()
         is_bazzite = os_id == "bazzite" or "bazzite" in os_pretty.lower()
-        # Silverblue/Kinoite/Bazzite/CoreOS style immutable images.
         is_immutable = bool(
             is_bazzite
             or "silverblue" in os_like
@@ -210,6 +211,27 @@ def collect_system_profile() -> SystemProfile:
     except Exception:
         pip_available = shutil.which("pip") is not None or shutil.which("pip3") is not None
 
+    host_python_exe = sys.executable
+    host_pip_available = pip_available
+    if getattr(sys, "frozen", False):
+        try:
+            from installer.installer.hostpython import host_python
+
+            host_python_exe = host_python()
+        except Exception:
+            host_python_exe = sys.executable
+        try:
+            proc = subprocess.run(
+                [host_python_exe, "-m", "pip", "--version"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+            host_pip_available = proc.returncode == 0
+        except Exception:
+            host_pip_available = False
+
     return SystemProfile(
         os_name=os_name,
         os_pretty=os_pretty,
@@ -217,6 +239,8 @@ def collect_system_profile() -> SystemProfile:
         is_admin=is_admin,
         python_exe=sys.executable,
         pip_available=pip_available,
+        host_python_exe=host_python_exe,
+        host_pip_available=host_pip_available,
         clang_found=clang_found,
         gcc_found=gcc_found,
         brew_found=brew_found,

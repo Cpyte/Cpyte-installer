@@ -9,12 +9,9 @@ Set-Location $SrcDir
 
 python -m pip install -e ".[build]"
 
-pyinstaller `
-  --noconfirm `
-  --onefile `
-  --windowed `
-  --name cpyte-installer `
-  --collect-all installer `
-  installer/app.py
+# The spec drops the bundled libfontconfig so the host's fontconfig parses
+# the host's fonts config (avoids warnings on newer Fedora/Bazzite releases).
+# Keep the build flags in the spec, not here.
+pyinstaller --noconfirm cpyte-installer.spec
 
 Write-Host "Built: $SrcDir\dist\cpyte-installer.exe"

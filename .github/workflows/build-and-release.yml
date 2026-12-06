@@ -54,14 +54,14 @@ jobs:
         if: runner.os != 'Windows'
         working-directory: TUNGTE_Aware/WEW-installer-src
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name cpyte-installer --collect-all installer installer/app.py
+          pyinstaller --noconfirm cpyte-installer.spec
 
       - name: Build with PyInstaller (Windows)
         if: runner.os == 'Windows'
         working-directory: TUNGTE_Aware/WEW-installer-src
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name cpyte-installer --collect-all installer installer/app.py
+          pyinstaller --noconfirm cpyte-installer.spec
 
       - name: Prepare release asset
         shell: bash

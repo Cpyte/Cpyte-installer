@@ -371,9 +371,9 @@ class MainWindow(QMainWindow):
 
         root.addWidget(
             QLabel(
-                "Lists packages related to Cpyte in the <b>current Python environment</b> "
-                "(the same environment this installer is running in). "
-                "Uninstall removes them from that environment only."
+                "Lists packages related to Cpyte in the <b>host Python environment</b> used for pip "
+                f"(<code>{self._profile.host_python_exe}</code>). Uninstall removes them there. "
+                "If you ran the GUI from a different Python, that is expected."
             )
         )
 

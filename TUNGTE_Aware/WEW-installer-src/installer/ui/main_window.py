@@ -194,8 +194,8 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Cpyte Ecosystem Installer")
-        self.resize(1040, 760)
-        self.setMinimumSize(900, 640)
+        self.resize(980, 680)
+        self.setMinimumSize(600, 400)
 
         self._state: PersistedState = load_state()
         self._profile = collect_system_profile()
@@ -207,7 +207,13 @@ class MainWindow(QMainWindow):
         tabs.addTab(self._build_manager_tab(), "Packages")
         tabs.addTab(self._build_toolchain_tab(), "Toolchain")
 
-        self.setCentralWidget(tabs)
+        outer = QScrollArea()
+        outer.setWidgetResizable(True)
+        outer.setFrameShape(QFrame.Shape.NoFrame)
+        outer.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        outer.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        outer.setWidget(tabs)
+        self.setCentralWidget(outer)
         self._refresh_manager_table()
 
     def _header_bar(self) -> QWidget:

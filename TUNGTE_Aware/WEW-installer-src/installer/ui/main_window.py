@@ -19,10 +19,11 @@ from PyQt6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QRadioButton,
     QScrollArea,
-    QTabWidget,
+    QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -31,6 +32,7 @@ from PyQt6.QtWidgets import (
 
 from installer.installer.catalog import default_catalog
 from installer.installer.engine import (
+    attempt_install_python,
     attempt_install_system_toolchain,
     cpm_command_available,
     list_installed_cpyte_related,
@@ -45,46 +47,31 @@ from installer.platforms.toolchain_hints import hints_for_os
 
 APP_STYLE = """
 QMainWindow, QWidget {
-    background-color: #f5f6f8;
+    background-color: #f3f4f6;
     color: #1f2937;
     font-size: 13px;
 }
-QTabWidget::pane {
-    border: 1px solid #d1d5db;
-    border-radius: 6px;
-    background: #ffffff;
-    top: -1px;
+QFrame#headerBar {
+    background-color: #ffffff;
+    border: 1px solid #dbe2ea;
+    border-radius: 8px;
 }
-QTabBar::tab {
-    padding: 10px 20px;
-    margin-right: 2px;
-    background: #e5e7eb;
-    border: 1px solid #d1d5db;
-    border-bottom: none;
-    border-top-left-radius: 6px;
-    border-top-right-radius: 6px;
-    color: #374151;
-}
-QTabBar::tab:selected {
-    background: #ffffff;
-    color: #111827;
-    font-weight: 600;
-}
-QTabBar::tab:hover:!selected {
-    background: #f3f4f6;
+QFrame#navBar {
+    background-color: #f8fafc;
+    border-top: 1px solid #dbe2ea;
 }
 QGroupBox {
     font-weight: 600;
-    border: 1px solid #e5e7eb;
+    border: 1px solid #dbe2ea;
     border-radius: 8px;
-    margin-top: 14px;
-    padding-top: 12px;
-    background: #fafbfc;
+    margin-top: 10px;
+    padding: 12px 10px 10px 10px;
+    background: #ffffff;
 }
 QGroupBox::title {
     subcontrol-origin: margin;
-    left: 12px;
-    padding: 0 6px;
+    left: 10px;
+    padding: 0 4px;
     color: #374151;
 }
 QPushButton {
@@ -92,88 +79,77 @@ QPushButton {
     color: #ffffff;
     border: none;
     border-radius: 6px;
-    padding: 8px 16px;
+    padding: 7px 14px;
     font-weight: 500;
+    min-width: 84px;
 }
-QPushButton:hover {
-    background-color: #1d4ed8;
-}
-QPushButton:pressed {
-    background-color: #1e40af;
-}
-QPushButton:disabled {
-    background-color: #9ca3af;
-    color: #e5e7eb;
-}
+QPushButton:hover { background-color: #1d4ed8; }
+QPushButton:pressed { background-color: #1e40af; }
+QPushButton:disabled { background-color: #9ca3af; color: #e5e7eb; }
 QPushButton#secondaryBtn {
     background-color: #ffffff;
     color: #374151;
-    border: 1px solid #d1d5db;
+    border: 1px solid #cbd5e1;
 }
-QPushButton#secondaryBtn:hover {
-    background-color: #f9fafb;
-    border-color: #9ca3af;
+QPushButton#secondaryBtn:hover { background-color: #f8fafc; border-color: #94a3b8; }
+QPushButton#dangerBtn {
+    background-color: #ffffff;
+    color: #b91c1c;
+    border: 1px solid #fecaca;
 }
+QPushButton#dangerBtn:hover { background-color: #fef2f2; }
 QLineEdit {
-    border: 1px solid #d1d5db;
+    border: 1px solid #cbd5e1;
     border-radius: 6px;
     padding: 6px 10px;
     background: #ffffff;
-    selection-background-color: #bfdbfe;
 }
-QLineEdit:focus {
-    border: 1px solid #2563eb;
-}
+QLineEdit:focus { border: 1px solid #2563eb; }
 QPlainTextEdit {
-    border: 1px solid #e5e7eb;
+    border: 1px solid #dbe2ea;
     border-radius: 6px;
-    background: #1e1e1e;
-    color: #d4d4d4;
+    background: #fbfcfd;
+    color: #1f2937;
     font-family: "Consolas", "Monaco", "Courier New", monospace;
-    font-size: 12px;
-    padding: 8px;
+    font-size: 11px;
+    padding: 6px;
 }
 QTableWidget {
-    border: 1px solid #e5e7eb;
+    border: 1px solid #dbe2ea;
     border-radius: 6px;
     gridline-color: #e5e7eb;
     background: #ffffff;
-    alternate-background-color: #f9fafb;
-}
-QTableWidget::item:selected {
-    background-color: #dbeafe;
-    color: #1e3a8a;
 }
 QHeaderView::section {
     background-color: #f3f4f6;
-    padding: 8px;
+    padding: 6px;
     border: none;
-    border-bottom: 2px solid #e5e7eb;
+    border-bottom: 1px solid #dbe2ea;
     font-weight: 600;
-    color: #374151;
 }
-QCheckBox {
-    spacing: 8px;
+QProgressBar {
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #ffffff;
+    text-align: center;
+    min-height: 18px;
 }
-QCheckBox::indicator {
-    width: 18px;
-    height: 18px;
+QProgressBar::chunk {
+    background-color: #2563eb;
+    border-radius: 5px;
 }
-QRadioButton {
-    spacing: 8px;
-}
-QScrollArea {
-    border: none;
-    background: transparent;
-}
+QCheckBox { spacing: 8px; }
+QRadioButton { spacing: 8px; }
+QScrollArea { border: none; background: transparent; }
 """
 
 
 class WorkerThread(QThread):
     log = pyqtSignal(str)
+    progress = pyqtSignal(int, int, str)  # current, total, status
     finished_ok = pyqtSignal(bool, str)
 
-    def __init__(self, fn: Callable[[Callable[[str], None]], bool], summary: str):
+    def __init__(self, fn: Callable[[Callable[[str], None], Callable[[int, int, str], None]], bool], summary: str):
         super().__init__()
         self._fn = fn
         self._summary = summary
@@ -182,8 +158,11 @@ class WorkerThread(QThread):
         def emit(s: str):
             self.log.emit(s)
 
+        def progress(cur: int, total: int, status: str = ""):
+            self.progress.emit(cur, total, status)
+
         try:
-            ok = bool(self._fn(emit))
+            ok = bool(self._fn(emit, progress))
             self.finished_ok.emit(ok, self._summary)
         except Exception as e:
             self.log.emit(f"Unhandled error: {e}")
@@ -193,51 +172,65 @@ class WorkerThread(QThread):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Cpyte Ecosystem Installer")
-        self.resize(980, 680)
-        self.setMinimumSize(600, 400)
+        self.setWindowTitle("Cpyte Setup")
+        self.resize(860, 620)
+        self.setMinimumSize(720, 540)
 
         self._state: PersistedState = load_state()
         self._profile = collect_system_profile()
         self._worker: WorkerThread | None = None
         self._item_checks: dict[str, QCheckBox] = {}
+        self._pages: list[tuple[str, QWidget]] = []
 
-        tabs = QTabWidget()
-        tabs.addTab(self._build_install_tab(), "Install")
-        tabs.addTab(self._build_manager_tab(), "Packages")
-        tabs.addTab(self._build_toolchain_tab(), "Toolchain")
+        root = QWidget()
+        root_layout = QVBoxLayout(root)
+        root_layout.setContentsMargins(14, 14, 14, 10)
+        root_layout.setSpacing(10)
 
-        outer = QScrollArea()
-        outer.setWidgetResizable(True)
-        outer.setFrameShape(QFrame.Shape.NoFrame)
-        outer.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        outer.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        outer.setWidget(tabs)
-        self.setCentralWidget(outer)
+        root_layout.addWidget(self._header_bar())
+
+        self._steps_label = QLabel()
+        self._steps_label.setStyleSheet("color: #475569; padding: 2px 2px;")
+        root_layout.addWidget(self._steps_label)
+
+        self._stack = QStackedWidget()
+        root_layout.addWidget(self._stack, 1)
+
+        self._pages = [
+            ("Welcome", self._build_welcome_page()),
+            ("Components", self._build_components_page()),
+            ("Toolchain", self._build_toolchain_page()),
+            ("Install", self._build_install_page()),
+        ]
+        for _, page in self._pages:
+            self._stack.addWidget(page)
+
+        root_layout.addWidget(self._build_nav_bar())
+        self.setCentralWidget(root)
+
         self._refresh_manager_table()
+        self._refresh_summary()
+        self._go_to(0)
+
+    # ------------------------------------------------------------------
+    # Shared UI
+    # ------------------------------------------------------------------
 
     def _header_bar(self) -> QWidget:
         bar = QFrame()
         bar.setObjectName("headerBar")
-        bar.setStyleSheet(
-            "#headerBar { background-color: #ffffff; border: 1px solid #e5e7eb; "
-            "border-radius: 8px; }"
-        )
         layout = QHBoxLayout(bar)
-        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setContentsMargins(16, 12, 16, 12)
 
         title_col = QVBoxLayout()
-        title = QLabel("Cpyte Ecosystem Installer")
-        title_font = QFont()
-        title_font.setPointSize(16)
-        title_font.setBold(True)
-        title.setFont(title_font)
+        title = QLabel("Cpyte Ecosystem Setup")
+        tf = QFont()
+        tf.setPointSize(14)
+        tf.setBold(True)
+        title.setFont(tf)
         title.setStyleSheet("color: #111827;")
-        subtitle = QLabel(
-            "Install the Cpyte toolchain from official registries, then manage packages from one place."
-        )
-        subtitle.setWordWrap(True)
-        subtitle.setStyleSheet("color: #6b7280;")
+        subtitle = QLabel("Install Python, Cpyte, a C toolchain, and optional packages.")
+        subtitle.setStyleSheet("color: #64748b;")
         title_col.addWidget(title)
         title_col.addWidget(subtitle)
         layout.addLayout(title_col, 1)
@@ -246,76 +239,181 @@ class MainWindow(QMainWindow):
             f"{self._profile.os_pretty}\n{self._profile.arch} · Python {sys.version_info.major}.{sys.version_info.minor}"
         )
         meta.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        meta.setStyleSheet("color: #4b5563; font-size: 12px;")
+        meta.setStyleSheet("color: #64748b; font-size: 11px;")
         layout.addWidget(meta)
         return bar
 
-    def _build_install_tab(self) -> QWidget:
+    def _build_nav_bar(self) -> QWidget:
+        bar = QFrame()
+        bar.setObjectName("navBar")
+        layout = QHBoxLayout(bar)
+        layout.setContentsMargins(10, 10, 10, 6)
+        self._btn_cancel = QPushButton("Cancel")
+        self._btn_cancel.setObjectName("secondaryBtn")
+        self._btn_cancel.clicked.connect(self.close)
+        self._btn_back = QPushButton("< Back")
+        self._btn_back.setObjectName("secondaryBtn")
+        self._btn_back.clicked.connect(self._go_back)
+        self._btn_next = QPushButton("Next >")
+        self._btn_next.clicked.connect(self._go_next)
+        layout.addWidget(self._btn_cancel)
+        layout.addStretch(1)
+        layout.addWidget(self._btn_back)
+        layout.addWidget(self._btn_next)
+        return bar
+
+    def _set_page_title(self, title: str, subtitle: str) -> QWidget:
+        box = QWidget()
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        t = QLabel(title)
+        f = QFont()
+        f.setPointSize(13)
+        f.setBold(True)
+        t.setFont(f)
+        t.setStyleSheet("color: #111827;")
+        s = QLabel(subtitle)
+        s.setWordWrap(True)
+        s.setStyleSheet("color: #64748b;")
+        layout.addWidget(t)
+        layout.addWidget(s)
+        return box
+
+    def _go_to(self, idx: int):
+        idx = max(0, min(idx, len(self._pages) - 1))
+        self._stack.setCurrentIndex(idx)
+        names = []
+        for i, (name, _) in enumerate(self._pages):
+            if i == idx:
+                names.append(f"<b>{name}</b>")
+            else:
+                names.append(f"<span style='color:#94a3b8'>{name}</span>")
+        self._steps_label.setText("  &gt;  ".join(names))
+        self._btn_back.setEnabled(idx > 0 and not self._is_busy())
+        is_last = idx == len(self._pages) - 1
+        self._btn_next.setText("Install" if idx == len(self._pages) - 2 else ("Close" if is_last else "Next >"))
+        self._btn_next.setEnabled(not self._is_busy())
+        if idx == len(self._pages) - 2:  # entering toolchain page before install
+            self._refresh_summary()
+        if idx == len(self._pages) - 1:
+            self._refresh_summary()
+
+    def _go_back(self):
+        if self._is_busy():
+            return
+        self._go_to(self._stack.currentIndex() - 1)
+
+    def _go_next(self):
+        if self._is_busy():
+            return
+        idx = self._stack.currentIndex()
+        if idx == len(self._pages) - 2:
+            # Toolchain page -> start install
+            self._go_to(idx + 1)
+            self._on_install_clicked()
+            return
+        if idx >= len(self._pages) - 1:
+            self.close()
+            return
+        if idx == 1:
+            # Validate components/cpm project dir before moving on.
+            catalog = {it.id: it for it in default_catalog()}
+            selected = [cid for cid, cb in self._item_checks.items() if cb.isChecked()]
+            cpm_specs = [catalog[c].cpm_spec for c in selected if catalog[c].kind == "cpm_package" and catalog[c].cpm_spec]
+            if cpm_specs:
+                proj_dir = Path(self._proj_edit.text().strip()).expanduser()
+                if not self._proj_edit.text().strip() or not proj_dir.exists() or not proj_dir.is_dir():
+                    QMessageBox.warning(self, "Project directory", "Select a valid CPM project directory for the selected CPM packages.")
+                    return
+        self._refresh_summary()
+        self._go_to(idx + 1)
+
+    def _is_busy(self) -> bool:
+        return bool(self._worker and self._worker.isRunning())
+
+    def _set_busy(self, busy: bool):
+        self._btn_back.setEnabled(not busy and self._stack.currentIndex() > 0)
+        self._btn_next.setEnabled(not busy)
+        self._btn_cancel.setEnabled(not busy)
+        for w in (getattr(self, "_btn_install_now", None), getattr(self, "_btn_install_tc", None), getattr(self, "_btn_install_python", None), getattr(self, "_btn_uninstall", None)):
+            if w is not None:
+                w.setEnabled(not busy)
+        idx = self._stack.currentIndex()
+        self._btn_back.setEnabled(not busy and idx > 0)
+        if busy:
+            self._btn_next.setText("Please wait...")
+        else:
+            self._go_to(idx)
+
+    # ------------------------------------------------------------------
+    # Pages
+    # ------------------------------------------------------------------
+
+    def _build_welcome_page(self) -> QWidget:
         w = QWidget()
         root = QVBoxLayout(w)
-        root.setContentsMargins(20, 20, 20, 20)
-        root.setSpacing(16)
-
-        root.addWidget(self._header_bar())
+        root.setContentsMargins(4, 4, 4, 4)
+        root.setSpacing(12)
+        root.addWidget(self._set_page_title("Welcome", "Choose where to install. Python can be installed automatically if missing."))
 
         intro = QLabel(
-            "<b>Required:</b> <span style='color:#059669;'>cpyte</span> (compiler, <code>cpy</code>). "
-            "All other components listed below are <b>optional</b>. "
-            "A working <b>clang + C standard library (ISO C)</b> is required to compile programs — "
-            "the <b>Toolchain</b> tab can install clang/LLVM and GMP/MPFR/OpenSSL for you."
+            "<b>Required for compiling Cpyte programs:</b> a working <code>cpyte</code> and a C toolchain "
+            "(clang + C standard library). Python is required to run the <code>cpyte</code>/<code>cpm</code> CLIs."
         )
         intro.setWordWrap(True)
-        intro.setStyleSheet(
-            "background-color: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 6px; "
-            "padding: 12px; color: #065f46;"
-        )
+        intro.setStyleSheet("background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;padding:10px;color:#1e3a8a;")
         root.addWidget(intro)
 
         scope_box = QGroupBox("Install scope")
         scope_layout = QVBoxLayout(scope_box)
-        scope_layout.setSpacing(8)
         self._scope_group = QButtonGroup(self)
-        self._rb_user = QRadioButton("Home / user install (recommended — no administrator privileges)")
+        self._rb_user = QRadioButton("Home / user install (recommended, no administrator rights)")
         self._rb_system = QRadioButton("System-wide install (may require administrator / root)")
         self._scope_group.addButton(self._rb_user, 0)
         self._scope_group.addButton(self._rb_system, 1)
-        if self._state.scope == "system":
-            self._rb_system.setChecked(True)
-        else:
-            self._rb_user.setChecked(True)
+        (self._rb_system if self._state.scope == "system" else self._rb_user).setChecked(True)
         scope_layout.addWidget(self._rb_user)
         scope_layout.addWidget(self._rb_system)
         root.addWidget(scope_box)
 
-        proj_box = QGroupBox("Optional CPM packages")
-        proj_layout = QVBoxLayout(proj_box)
-        proj_hint = QLabel(
-            "If you select any CPM package below, choose a directory of an existing CPM project "
-            "(with <code>cpytoml</code>) or a folder where you plan to run <code>cpm init</code>."
-        )
-        proj_hint.setWordWrap(True)
-        proj_hint.setStyleSheet("color: #4b5563; font-weight: normal;")
-        proj_layout.addWidget(proj_hint)
-        row = QHBoxLayout()
-        self._proj_edit = QLineEdit(self._state.project_dir or str(Path.cwd()))
-        btn_browse = QPushButton("Browse…")
-        btn_browse.setObjectName("secondaryBtn")
-        btn_browse.clicked.connect(self._browse_project)
-        row.addWidget(QLabel("Project directory:"))
-        row.addWidget(self._proj_edit, 1)
-        row.addWidget(btn_browse)
-        proj_layout.addLayout(row)
-        root.addWidget(proj_box)
+        py_box = QGroupBox("Python")
+        py_layout = QVBoxLayout(py_box)
+        py_layout.setSpacing(6)
+        self._chk_install_python = QCheckBox("Install Python 3 if it is not available (recommended)")
+        self._chk_install_python.setChecked(not self._profile.host_pip_available)
+        py_layout.addWidget(self._chk_install_python)
+        self._py_status = QLabel()
+        self._py_status.setWordWrap(True)
+        self._py_status.setStyleSheet("color:#475569; font-weight:normal;")
+        py_layout.addWidget(self._py_status)
+        py_row = QHBoxLayout()
+        self._btn_install_python = QPushButton("Install Python now")
+        self._btn_install_python.setObjectName("secondaryBtn")
+        self._btn_install_python.clicked.connect(self._on_install_python_clicked)
+        py_row.addWidget(self._btn_install_python)
+        py_row.addStretch(1)
+        py_layout.addLayout(py_row)
+        root.addWidget(py_box)
+        self._update_python_status()
 
-        items_box = QGroupBox("Components")
+        root.addStretch(1)
+        return w
+
+    def _build_components_page(self) -> QWidget:
+        w = QWidget()
+        root = QVBoxLayout(w)
+        root.setContentsMargins(4, 4, 4, 4)
+        root.setSpacing(10)
+        root.addWidget(self._set_page_title("Components", "Select what to install. Cpyte is required; the rest are optional."))
+
+        items_box = QGroupBox("Packages")
         items_layout = QVBoxLayout(items_box)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         inner = QWidget()
-        inner.setStyleSheet("background: transparent;")
         inner_layout = QVBoxLayout(inner)
-        inner_layout.setSpacing(4)
-
+        inner_layout.setSpacing(2)
         for item in default_catalog():
             cb = QCheckBox(item.label)
             cb.setChecked(item.default_selected or item.required)
@@ -326,224 +424,142 @@ class MainWindow(QMainWindow):
             inner_layout.addWidget(cb)
             desc = QLabel(item.description)
             desc.setWordWrap(True)
-            desc.setStyleSheet("color: #6b7280; margin-left: 26px; margin-bottom: 2px; font-weight: normal;")
+            desc.setStyleSheet("color:#64748b; margin-left:24px; margin-bottom:6px; font-weight:normal; font-size:12px;")
             inner_layout.addWidget(desc)
-            if item.notes:
-                n = QLabel(item.notes)
-                n.setWordWrap(True)
-                n.setStyleSheet("color: #4b5563; margin-left: 26px; margin-bottom: 10px; font-weight: normal;")
-                inner_layout.addWidget(n)
-
         inner_layout.addStretch(1)
         scroll.setWidget(inner)
         items_layout.addWidget(scroll)
         root.addWidget(items_box, 1)
 
+        proj_box = QGroupBox("CPM project directory (only for selected CPM packages)")
+        proj_layout = QHBoxLayout(proj_box)
+        self._proj_edit = QLineEdit(self._state.project_dir or str(Path.cwd()))
+        btn_browse = QPushButton("Browse…")
+        btn_browse.setObjectName("secondaryBtn")
+        btn_browse.clicked.connect(self._browse_project)
+        proj_layout.addWidget(self._proj_edit, 1)
+        proj_layout.addWidget(btn_browse)
+        root.addWidget(proj_box)
+        return w
+
+    def _build_toolchain_page(self) -> QWidget:
+        w = QWidget()
+        root = QVBoxLayout(w)
+        root.setContentsMargins(4, 4, 4, 4)
+        root.setSpacing(10)
+        root.addWidget(self._set_page_title("Toolchain", "Optional but recommended: install clang/LLVM and libraries needed to compile Cpyte programs."))
+
+        status_box = QGroupBox("Detected")
+        status_layout = QVBoxLayout(status_box)
+        self._tc_info = QLabel()
+        self._tc_info.setWordWrap(True)
+        self._tc_info.setTextFormat(Qt.TextFormat.RichText)
+        self._tc_info.setStyleSheet("color:#475569; font-weight:normal;")
+        status_layout.addWidget(self._tc_info)
+        root.addWidget(status_box)
+
+        opts = QGroupBox("Options")
+        opts_layout = QVBoxLayout(opts)
+        self._chk_install_toolchain = QCheckBox("Install / update C toolchain during setup")
+        self._chk_install_toolchain.setChecked(not bool(self._profile.clang_found))
+        self._chk_tc_libs = QCheckBox("Also install GMP / MPFR / OpenSSL dev libraries")
+        self._chk_tc_libs.setChecked(True)
+        self._chk_tc_binary = QCheckBox("Allow official LLVM binary fallback (per-user, no admin)")
+        self._chk_tc_binary.setChecked(True)
+        for cb in (self._chk_install_toolchain, self._chk_tc_libs, self._chk_tc_binary):
+            opts_layout.addWidget(cb)
+        root.addWidget(opts)
+
         actions = QHBoxLayout()
-        actions.setSpacing(10)
-        self._btn_install = QPushButton("Install selected")
-        self._btn_install.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._btn_install.clicked.connect(self._on_install_clicked)
-        btn_refresh = QPushButton("Refresh system info")
+        self._btn_install_tc = QPushButton("Install toolchain now")
+        self._btn_install_tc.setObjectName("secondaryBtn")
+        self._btn_install_tc.clicked.connect(self._on_install_toolchain_clicked)
+        btn_refresh = QPushButton("Refresh")
         btn_refresh.setObjectName("secondaryBtn")
         btn_refresh.clicked.connect(self._on_refresh)
-        actions.addWidget(self._btn_install)
+        actions.addWidget(self._btn_install_tc)
         actions.addWidget(btn_refresh)
         actions.addStretch(1)
         root.addLayout(actions)
 
-        root.addWidget(QLabel("Output"))
+        hints = hints_for_os(self._profile.os_name, os_id=self._profile.os_id, is_immutable=self._profile.is_immutable, brew_path=self._profile.brew_found)
+        details = QGroupBox("Manual commands (advanced)")
+        details_layout = QVBoxLayout(details)
+        cmd = QPlainTextEdit()
+        cmd.setReadOnly(True)
+        cmd.setPlainText("\n".join(hints.commands))
+        cmd.setMaximumHeight(90)
+        cmd.setStyleSheet("QPlainTextEdit{background:#f8fafc;color:#334155;font-size:11px;}")
+        details_layout.addWidget(cmd)
+        root.addWidget(details)
+
+        self._update_toolchain_info()
+        root.addStretch(1)
+        return w
+
+    def _build_install_page(self) -> QWidget:
+        w = QWidget()
+        root = QVBoxLayout(w)
+        root.setContentsMargins(4, 4, 4, 4)
+        root.setSpacing(10)
+        root.addWidget(self._set_page_title("Install", "Review progress below. You can also manage installed packages."))
+
+        self._summary_label = QLabel()
+        self._summary_label.setWordWrap(True)
+        self._summary_label.setStyleSheet("background:#ffffff;border:1px solid #dbe2ea;border-radius:6px;padding:10px;color:#334155;")
+        root.addWidget(self._summary_label)
+
+        self._progress = QProgressBar()
+        self._progress.setRange(0, 100)
+        self._progress.setValue(0)
+        self._progress.setFormat("Ready")
+        root.addWidget(self._progress)
+
+        self._status_label = QLabel("Click Next on the previous page to start installation.")
+        self._status_label.setWordWrap(True)
+        self._status_label.setStyleSheet("color:#475569;")
+        root.addWidget(self._status_label)
+
         self._install_log = QPlainTextEdit()
         self._install_log.setReadOnly(True)
         self._install_log.setPlaceholderText("Installation output will appear here…")
-        self._install_log.setMinimumHeight(160)
-        root.addWidget(self._install_log)
+        self._install_log.setMinimumHeight(140)
+        root.addWidget(self._install_log, 1)
 
-        return w
-
-    def _build_manager_tab(self) -> QWidget:
-        w = QWidget()
-        root = QVBoxLayout(w)
-        root.setContentsMargins(20, 20, 20, 20)
-        root.setSpacing(16)
-
-        header = QLabel("Package manager")
-        hf = QFont()
-        hf.setPointSize(14)
-        hf.setBold(True)
-        header.setFont(hf)
-        header.setStyleSheet("color: #111827;")
-        root.addWidget(header)
-
-        root.addWidget(
-            QLabel(
-                "Lists packages related to Cpyte in the <b>host Python environment</b> used for pip "
-                f"(<code>{self._profile.host_python_exe}</code>). Uninstall removes them there. "
-                "If you ran the GUI from a different Python, that is expected."
-            )
-        )
-
+        mgr = QGroupBox("Manage installed Cpyte packages (current environment)")
+        mgr_layout = QVBoxLayout(mgr)
+        mgr_layout.setSpacing(6)
         self._mgr_table = QTableWidget(0, 2)
         self._mgr_table.setHorizontalHeaderLabels(["Package", "Version"])
         self._mgr_table.horizontalHeader().setStretchLastSection(True)
         self._mgr_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self._mgr_table.setSelectionMode(QTableWidget.SelectionMode.ExtendedSelection)
-        self._mgr_table.setAlternatingRowColors(True)
-        root.addWidget(self._mgr_table, 1)
-
+        self._mgr_table.setMaximumHeight(120)
+        mgr_layout.addWidget(self._mgr_table)
         btn_row = QHBoxLayout()
         btn_refresh = QPushButton("Refresh list")
         btn_refresh.setObjectName("secondaryBtn")
         btn_refresh.clicked.connect(self._refresh_manager_table)
         self._btn_uninstall = QPushButton("Uninstall selected")
+        self._btn_uninstall.setObjectName("dangerBtn")
         self._btn_uninstall.clicked.connect(self._on_uninstall_selected)
+        self._btn_install_now = QPushButton("Run install now")
+        self._btn_install_now.setObjectName("secondaryBtn")
+        self._btn_install_now.clicked.connect(self._on_install_clicked)
         btn_row.addWidget(btn_refresh)
         btn_row.addWidget(self._btn_uninstall)
         btn_row.addStretch(1)
-        root.addLayout(btn_row)
-
-        root.addWidget(QLabel("Output"))
-        self._mgr_log = QPlainTextEdit()
-        self._mgr_log.setReadOnly(True)
-        self._mgr_log.setPlaceholderText("Uninstall output will appear here…")
-        root.addWidget(self._mgr_log)
-
+        btn_row.addWidget(self._btn_install_now)
+        mgr_layout.addLayout(btn_row)
+        root.addWidget(mgr)
         return w
 
-    def _build_toolchain_tab(self) -> QWidget:
-        w = QWidget()
-        root = QVBoxLayout(w)
-        root.setContentsMargins(20, 20, 20, 20)
-        root.setSpacing(16)
+    # ------------------------------------------------------------------
+    # Actions / state
+    # ------------------------------------------------------------------
 
-        hints = hints_for_os(
-            self._profile.os_name,
-            os_id=self._profile.os_id,
-            is_immutable=self._profile.is_immutable,
-            brew_path=self._profile.brew_found,
-        )
-
-        header = QLabel("Toolchain & system notes")
-        hf = QFont()
-        hf.setPointSize(14)
-        hf.setBold(True)
-        header.setFont(hf)
-        header.setStyleSheet("color: #111827;")
-        root.addWidget(header)
-
-        warn = QLabel(
-            "<b>This installer can install clang/LLVM and common build libraries</b> "
-            "(GMP/MPFR/OpenSSL) for you. System-wide installs may show a password/administrator "
-            "prompt; Home/User scope avoids that by using Homebrew or the official LLVM binary. "
-            "If automatic install is not supported, follow the manual commands below."
-        )
-        warn.setWordWrap(True)
-        warn.setStyleSheet(
-            "background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; "
-            "padding: 12px; color: #1e3a8a;"
-        )
-        root.addWidget(warn)
-
-        title = QLabel(hints.title)
-        tf = QFont()
-        tf.setPointSize(12)
-        tf.setBold(True)
-        title.setFont(tf)
-        title.setStyleSheet("color: #1f2937;")
-        root.addWidget(title)
-
-        body = QLabel(hints.body)
-        body.setWordWrap(True)
-        body.setTextFormat(Qt.TextFormat.PlainText)
-        body.setStyleSheet("color: #374151; line-height: 1.4;")
-        root.addWidget(body)
-
-        scope_box = QGroupBox("Toolchain install options")
-        scope_layout = QVBoxLayout(scope_box)
-        scope_layout.setSpacing(6)
-        self._chk_tc_libs = QCheckBox(
-            "Also install GMP / MPFR / OpenSSL development libraries (recommended for big numbers and crypto)"
-        )
-        self._chk_tc_libs.setChecked(True)
-        self._chk_tc_binary = QCheckBox(
-            "Allow downloading the official LLVM binary (per-user, no administrator rights)"
-        )
-        self._chk_tc_binary.setChecked(True)
-        scope_layout.addWidget(self._chk_tc_libs)
-        scope_layout.addWidget(self._chk_tc_binary)
-        if self._profile.is_immutable:
-            imm = QLabel(
-                "Immutable OS detected: system packages need <code>rpm-ostree install</code> and a "
-                "reboot. Home/User scope uses Homebrew or the LLVM binary instead."
-            )
-            imm.setWordWrap(True)
-            imm.setStyleSheet(
-                "background-color: #fefce8; border: 1px solid #fde047; border-radius: 6px; "
-                "padding: 8px; color: #713f12; font-weight: normal;"
-            )
-            scope_layout.addWidget(imm)
-        root.addWidget(scope_box)
-
-        tc_actions = QHBoxLayout()
-        self._btn_install_tc = QPushButton("Install / update toolchain (auto)")
-        self._btn_install_tc.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._btn_install_tc.clicked.connect(self._on_install_toolchain_clicked)
-        btn_tc_refresh = QPushButton("Refresh detection")
-        btn_tc_refresh.setObjectName("secondaryBtn")
-        btn_tc_refresh.clicked.connect(self._on_refresh)
-        tc_actions.addWidget(self._btn_install_tc)
-        tc_actions.addWidget(btn_tc_refresh)
-        tc_actions.addStretch(1)
-        root.addLayout(tc_actions)
-
-        root.addWidget(QLabel("<b>Suggested manual commands (review before running)</b>"))
-        cmds = QPlainTextEdit()
-        cmds.setReadOnly(True)
-        cmds.setPlainText("\n".join(hints.commands))
-        cmds.setMaximumHeight(140)
-        root.addWidget(cmds)
-
-        root.addWidget(QLabel("Toolchain install output"))
-        self._toolchain_log = QPlainTextEdit()
-        self._toolchain_log.setReadOnly(True)
-        self._toolchain_log.setPlaceholderText("Toolchain installation output will appear here…")
-        self._toolchain_log.setMinimumHeight(140)
-        root.addWidget(self._toolchain_log)
-
-        self._tc_info = QLabel()
-        self._tc_info.setWordWrap(True)
-        self._tc_info.setTextFormat(Qt.TextFormat.RichText)
-        self._tc_info.setStyleSheet("color: #4b5563;")
-        root.addWidget(self._tc_info)
-        self._update_toolchain_info()
-        root.addStretch(1)
-        return w
-
-    def _update_toolchain_info(self):
-        if not hasattr(self, "_tc_info"):
-            return
-        p = self._profile
-        bits = [
-            f"<b>Detected</b><br>",
-            f"OS: {p.os_pretty} ({p.arch})"
-            + (f" · id: {p.os_id}" if p.os_id else "")
-            + (" · <b>immutable</b>" if p.is_immutable else "")
-            + "<br>",
-            f"Python: {p.python_exe}<br>",
-            f"Administrator/root: {'yes' if p.is_admin else 'no'}<br>",
-            f"clang: {p.clang_found or 'not found'}<br>",
-            f"gcc/cc: {p.gcc_found or 'not found'}<br>",
-            f"Homebrew: {p.brew_found or 'not found'}<br>",
-            f"apt: {p.apt_found} · dnf: {p.dnf_found} · pacman: {p.pacman_found}"
-            + (f" · rpm-ostree: {p.rpm_ostree_found}" if p.os_name == "linux" else "")
-            + "<br>",
-            f"winget: {p.winget_found} · choco: {p.choco_found} · vcpkg: {p.vcpkg_found}<br>",
-            f"Headers — gmp.h: {'yes' if p.gmp_header_found else 'no'} · "
-            f"mpfr.h: {'yes' if p.mpfr_header_found else 'no'} · "
-            f"openssl/ssl.h: {'yes' if p.openssl_header_found else 'no'}",
-        ]
-        self._tc_info.setText("".join(bits))
-
+    def _selected_scope(self) -> str:
+        return "system" if self._rb_system.isChecked() else "user"
 
     def _browse_project(self):
         d = QFileDialog.getExistingDirectory(self, "Select project directory", self._proj_edit.text())
@@ -556,27 +572,68 @@ class MainWindow(QMainWindow):
         sb.setValue(sb.maximum())
 
     def _append_mgr_log(self, text: str):
-        self._mgr_log.appendPlainText(text)
-        sb = self._mgr_log.verticalScrollBar()
+        self._install_log.appendPlainText(text)
+        sb = self._install_log.verticalScrollBar()
         sb.setValue(sb.maximum())
 
-    def _selected_scope(self) -> str:
-        if self._rb_system.isChecked():
-            return "system"
-        return "user"
+    def _on_progress(self, current: int, total: int, status: str):
+        total = max(total, 1)
+        pct = max(0, min(100, int(current * 100 / total)))
+        self._progress.setRange(0, 100)
+        self._progress.setValue(pct)
+        if status:
+            self._status_label.setText(status)
+            self._progress.setFormat(f"{pct}% — {status}")
+        else:
+            self._progress.setFormat(f"{pct}%")
+
+    def _update_python_status(self):
+        p = self._profile
+        py = p.host_python_exe or p.python_exe
+        pip = "yes" if p.host_pip_available else "no"
+        self._py_status.setText(
+            f"Detected Python: <code>{py}</code><br>"
+            f"pip available: <b>{pip}</b><br>"
+            f"Note: this installer can install Python system/user-wide; the running app may need a restart to use a newly installed Python."
+        )
+
+    def _update_toolchain_info(self):
+        if not hasattr(self, "_tc_info"):
+            return
+        p = self._profile
+        bits = [
+            f"OS: <b>{p.os_pretty}</b> ({p.arch})"
+            + (f" · {p.os_id}" if p.os_id else "")
+            + (" · <b>immutable</b>" if p.is_immutable else ""),
+            f"clang: <code>{p.clang_found or 'not found'}</code> · gcc/cc: <code>{p.gcc_found or 'not found'}</code>",
+            f"Homebrew: <code>{p.brew_found or 'not found'}</code> · winget: {p.winget_found} · choco: {p.choco_found} · vcpkg: {p.vcpkg_found}",
+            "Headers: "
+            f"gmp.h={'yes' if p.gmp_header_found else 'no'}, "
+            f"mpfr.h={'yes' if p.mpfr_header_found else 'no'}, "
+            f"openssl/ssl.h={'yes' if p.openssl_header_found else 'no'}",
+        ]
+        self._tc_info.setText("<br>".join(bits))
+
+    def _refresh_summary(self):
+        if not hasattr(self, "_summary_label"):
+            return
+        catalog = {it.id: it for it in default_catalog()}
+        selected = [catalog[cid].label for cid, cb in self._item_checks.items() if cb.isChecked() and cid in catalog]
+        scope = "System-wide" if self._selected_scope() == "system" else "Home / user"
+        py = "yes" if getattr(self, "_chk_install_python", None) and self._chk_install_python.isChecked() else "no"
+        tc = "yes" if getattr(self, "_chk_install_toolchain", None) and self._chk_install_toolchain.isChecked() else "no"
+        self._summary_label.setText(
+            f"<b>Scope:</b> {scope}<br>"
+            f"<b>Install Python if missing:</b> {py}<br>"
+            f"<b>Install/update toolchain:</b> {tc}<br>"
+            f"<b>Components:</b> {', '.join(selected) if selected else '(none)'}"
+        )
 
     def _on_refresh(self):
         self._profile = collect_system_profile()
         self._update_toolchain_info()
-        QMessageBox.information(
-            self,
-            "System information refreshed",
-            f"Detected: {self._profile.os_pretty} ({self._profile.arch})\n\n"
-            f"clang: {self._profile.clang_found or 'not found'}\n"
-            f"gcc/cc: {self._profile.gcc_found or 'not found'}\n"
-            f"GMP/MPFR headers: {'yes' if self._profile.gmp_header_found else 'no'} / "
-            f"{'yes' if self._profile.mpfr_header_found else 'no'}",
-        )
+        self._update_python_status()
+        self._refresh_summary()
 
     def _refresh_manager_table(self):
         self._mgr_table.setRowCount(0)
@@ -586,140 +643,82 @@ class MainWindow(QMainWindow):
             self._mgr_table.setItem(i, 0, QTableWidgetItem(name))
             self._mgr_table.setItem(i, 1, QTableWidgetItem(ver))
 
-    def _append_toolchain_log(self, text: str):
-        if hasattr(self, "_toolchain_log"):
-            self._toolchain_log.appendPlainText(text)
-            sb = self._toolchain_log.verticalScrollBar()
-            sb.setValue(sb.maximum())
+    def _on_install_python_clicked(self):
+        if self._is_busy():
+            return
+        p = self._profile
+        scope = self._selected_scope()
+        def run(log, progress):
+            progress(0, 1, "Installing Python…")
+            res = attempt_install_python(p.os_name, p.is_admin, log=log, scope=scope, is_immutable=p.is_immutable)
+            progress(1, 1, "Python install finished" if res.ok else "Python install failed")
+            return res.ok
+        self._start_worker(run, "Python install", on_done=self._after_simple_action)
 
     def _on_install_toolchain_clicked(self):
-        if self._worker and self._worker.isRunning():
-            QMessageBox.warning(self, "Operation in progress", "Another operation is running.")
+        if self._is_busy():
             return
-        self._profile = collect_system_profile()
-        self._update_toolchain_info()
-
         p = self._profile
         scope = self._selected_scope()
         install_libs = self._chk_tc_libs.isChecked()
         allow_binary = self._chk_tc_binary.isChecked()
-
-        if p.os_name == "linux":
-            if p.is_immutable and scope == "system":
-                plan = (
-                    "This looks like an immutable OS. A System-wide install uses "
-                    "`rpm-ostree install` and needs a reboot; if that is not possible, "
-                    "the installer falls back to a per-user install."
-                )
-            elif scope == "system":
-                plan = (
-                    "System-wide install: the package manager (apt/dnf/pacman) will be used, "
-                    "which may show a password/administrator prompt."
-                )
-            else:
-                plan = (
-                    "Home/User install: Homebrew (if available) or the official LLVM binary "
-                    "will be installed per-user — no administrator rights required."
-                )
-        elif p.os_name == "macos":
-            plan = "macOS: Homebrew will be used (per-user, no administrator rights)."
-        elif p.os_name == "windows":
-            plan = (
-                "Windows: winget (then choco) will be tried; if neither is available, the "
-                "official LLVM binary is installed per-user and added to PATH."
-            )
-        else:
-            plan = "Automatic installation is not supported on this OS."
-
-        detail = [
-            f"OS: {p.os_pretty} ({p.arch})",
-            f"Scope: {'System-wide' if scope == 'system' else 'Home/User'}",
-            f"GMP/MPFR/OpenSSL libraries: {'yes' if install_libs else 'no'}",
-            f"Official LLVM binary fallback: {'allowed' if allow_binary else 'not allowed'}",
-            "",
-            plan,
-        ]
-        ret = QMessageBox.question(
-            self,
-            "Install toolchain",
-            "\n".join(detail),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.Yes,
-        )
-        if ret != QMessageBox.StandardButton.Yes:
-            return
-
-        def run(log: Callable[[str], None]) -> bool:
+        def run(log, progress):
+            progress(0, 1, "Installing C toolchain…")
             res = attempt_install_system_toolchain(
-                p.os_name,
-                p.is_admin,
-                log=log,
-                scope=scope,
-                install_libs=install_libs,
-                allow_binary_fallback=allow_binary,
-                is_immutable=p.is_immutable,
-                os_id=p.os_id,
+                p.os_name, p.is_admin, log=log, scope=scope,
+                install_libs=install_libs, allow_binary_fallback=allow_binary,
+                is_immutable=p.is_immutable, os_id=p.os_id,
             )
+            progress(1, 1, "Toolchain install finished" if res.ok else "Toolchain install failed")
             return res.ok
+        self._start_worker(run, "Toolchain install", on_done=self._after_simple_action)
 
-        self._btn_install_tc.setEnabled(False)
-        if hasattr(self, "_toolchain_log"):
-            self._toolchain_log.clear()
+    def _after_simple_action(self, ok: bool, summary: str):
+        self._profile = collect_system_profile()
+        self._update_toolchain_info()
+        self._update_python_status()
+        self._refresh_manager_table()
+        self._refresh_summary()
+        if ok:
+            QMessageBox.information(self, summary, f"{summary} completed.")
+        else:
+            QMessageBox.warning(self, summary, f"{summary} did not complete successfully. Review the output log.")
 
-        def done(ok: bool, _summary: str):
-            self._btn_install_tc.setEnabled(True)
-            self._profile = collect_system_profile()
-            self._update_toolchain_info()
-            clang = self._profile.clang_found
-            if ok:
-                QMessageBox.information(
-                    self,
-                    "Toolchain",
-                    "Toolchain installation finished.\n\n"
-                    f"clang: {clang or 'not found yet (a reboot may be required for rpm-ostree installs)'}\n\n"
-                    "Open a new terminal before using `cpy` so the updated PATH is visible.",
-                )
-            else:
-                QMessageBox.warning(
-                    self,
-                    "Toolchain",
-                    "Toolchain install did not complete successfully. Check the output log, "
-                    "or install clang manually using the commands above.",
-                )
+    def _start_worker(self, fn, summary: str, on_done):
+        if self._is_busy():
+            QMessageBox.warning(self, "Busy", "Another operation is already running.")
+            return
+        # Show progress/log page.
+        self._go_to(len(self._pages) - 1)
+        self._install_log.clear()
+        self._progress.setValue(0)
+        self._progress.setFormat("Starting…")
+        self._status_label.setText(f"Running: {summary}")
+        self._set_busy(True)
+        self._worker = WorkerThread(fn, summary)
+        self._worker.log.connect(self._append_install_log)
+        self._worker.progress.connect(self._on_progress)
+        def done(ok: bool, s: str):
+            self._set_busy(False)
             self._worker = None
-
-        self._worker = WorkerThread(run, "Toolchain install")
-        self._worker.log.connect(self._append_toolchain_log)
+            on_done(ok, s)
         self._worker.finished_ok.connect(done)
         self._worker.start()
 
     def _on_install_clicked(self):
-        if self._worker and self._worker.isRunning():
-            QMessageBox.warning(self, "Operation in progress", "An installation is already running.")
+        if self._is_busy():
             return
 
         scope = self._selected_scope()
-        if scope == "system" and not self._profile.is_admin and os.name != "nt":
-            ret = QMessageBox.warning(
-                self,
-                "Administrator privileges may be required",
-                "System-wide installation typically requires elevated permissions. "
-                "Continue anyway? (pip may fail without root.)",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if ret != QMessageBox.StandardButton.Yes:
-                return
-
         catalog = {it.id: it for it in default_catalog()}
         selected = [cid for cid, cb in self._item_checks.items() if cb.isChecked()]
-        if not selected:
-            QMessageBox.information(self, "No components selected", "Select at least one component to install.")
+        if not selected and not self._chk_install_python.isChecked() and not self._chk_install_toolchain.isChecked():
+            QMessageBox.information(self, "Nothing selected", "Select Python, toolchain, or at least one component.")
             return
 
         pip_specs: list[str] = []
         cpm_specs: list[tuple[str, str]] = []
-        proj_dir = Path(self._proj_edit.text().strip()).expanduser().resolve()
+        proj_dir = Path(self._proj_edit.text().strip()).expanduser().resolve() if self._proj_edit.text().strip() else Path.cwd()
 
         for cid in selected:
             item = catalog[cid]
@@ -727,11 +726,7 @@ class MainWindow(QMainWindow):
                 pip_specs.append(item.pip_spec)
             elif item.kind == "cpm_package" and item.cpm_spec:
                 if not proj_dir.exists() or not proj_dir.is_dir():
-                    QMessageBox.critical(
-                        self,
-                        "Invalid project directory",
-                        f"Select a valid directory for CPM packages.\n\nPath: {proj_dir}",
-                    )
+                    QMessageBox.critical(self, "Invalid project directory", f"Select a valid directory for CPM packages:\n{proj_dir}")
                     return
                 cpm_specs.append((item.cpm_spec, str(proj_dir)))
 
@@ -739,92 +734,103 @@ class MainWindow(QMainWindow):
         self._state.project_dir = str(proj_dir)
         self._state.last_selected_items = selected
         save_state(self._state)
+        self._refresh_summary()
 
-        def run(log: Callable[[str], None]) -> bool:
+        do_python = self._chk_install_python.isChecked()
+        do_tc = self._chk_install_toolchain.isChecked()
+        install_libs = self._chk_tc_libs.isChecked()
+        allow_binary = self._chk_tc_binary.isChecked()
+
+        steps: list[tuple[str, Callable]] = []
+        p = self._profile
+        if do_python:
+            steps.append(("Install Python", lambda log: attempt_install_python(p.os_name, p.is_admin, log=log, scope=scope, is_immutable=p.is_immutable).ok))
+        if pip_specs:
+            steps.append((f"Install pip packages ({len(pip_specs)})", lambda log, specs=pip_specs: pip_install_specs(specs, scope=scope, log=log).ok))
+        if cpm_specs:
+            def run_cpm(log, specs=cpm_specs):
+                if not cpm_command_available():
+                    log("ERROR: `cpm` not found on PATH. Install cpyte-cpm first.")
+                    return False
+                ok_all = True
+                for spec, pdir in specs:
+                    log(f"--- cpm add {spec} (in {pdir}) ---")
+                    if not run_cpm_add(spec, Path(pdir), log=log).ok:
+                        ok_all = False
+                return ok_all
+            steps.append((f"Install CPM packages ({len(cpm_specs)})", run_cpm))
+        if do_tc:
+            steps.append(("Install C toolchain", lambda log: attempt_install_system_toolchain(
+                p.os_name, p.is_admin, log=log, scope=scope,
+                install_libs=install_libs, allow_binary_fallback=allow_binary,
+                is_immutable=p.is_immutable, os_id=p.os_id,
+            ).ok))
+        if not steps:
+            steps.append(("Nothing to do", lambda log: True))
+
+        def run(log, progress):
+            total = len(steps)
             ok_all = True
             log(f"Scope: {scope}")
             log(f"Python: {sys.executable}")
             log("")
-
-            if pip_specs:
-                log("--- pip install ---")
-                res = pip_install_specs(pip_specs, scope=scope, log=log)
-                if not res.ok:
+            for i, (label, fn) in enumerate(steps, start=1):
+                progress(i - 1, total, label)
+                log(f"=== [{i}/{total}] {label} ===")
+                try:
+                    ok = bool(fn(log))
+                except Exception as e:
+                    log(f"Error: {e}")
+                    ok = False
+                if not ok:
                     ok_all = False
+                    log(f"Step failed: {label}")
                 log("")
-
-            if cpm_specs:
-                if not cpm_command_available():
-                    log("ERROR: `cpm` was not found on PATH. Install CPM (optional component) first, or remove CPM package selections.")
-                    ok_all = False
-                else:
-                    for spec, pdir in cpm_specs:
-                        log(f"--- cpm add {spec} (in {pdir}) ---")
-                        res = run_cpm_add(spec, Path(pdir), log=log)
-                        if not res.ok:
-                            ok_all = False
-                        log("")
-
-            log("--- finished ---")
+            progress(total, total, "Completed" if ok_all else "Completed with errors")
+            log("=== Finished ===")
             return ok_all
 
-        self._btn_install.setEnabled(False)
-        self._install_log.clear()
-        self._worker = WorkerThread(run, "Installation")
-        self._worker.log.connect(self._append_install_log)
-        self._worker.finished_ok.connect(self._on_install_finished)
-        self._worker.start()
+        def done(ok: bool, summary: str):
+            self._refresh_manager_table()
+            self._profile = collect_system_profile()
+            self._update_toolchain_info()
+            self._update_python_status()
+            self._refresh_summary()
+            if ok:
+                self._status_label.setText("Setup completed successfully.")
+                QMessageBox.information(self, "Setup complete", "Installation completed successfully.")
+            else:
+                self._status_label.setText("Setup finished with errors. Review the output log.")
+                QMessageBox.warning(self, "Setup finished with errors", "One or more steps failed. Review the output log.")
 
-    def _on_install_finished(self, ok: bool, summary: str):
-        self._btn_install.setEnabled(True)
-        self._refresh_manager_table()
-        if ok:
-            QMessageBox.information(self, summary, "Installation completed successfully.")
-        else:
-            QMessageBox.warning(self, summary, "Installation finished with errors. Review the output log.")
-        self._worker = None
+        self._start_worker(run, "Setup", on_done=done)
 
     def _on_uninstall_selected(self):
-        if self._worker and self._worker.isRunning():
-            QMessageBox.warning(self, "Operation in progress", "Another operation is running.")
+        if self._is_busy():
             return
         rows = sorted({idx.row() for idx in self._mgr_table.selectedIndexes()})
         if not rows:
             QMessageBox.information(self, "No selection", "Select one or more packages to uninstall.")
             return
-        names = []
-        for r in rows:
-            it = self._mgr_table.item(r, 0)
-            if it:
-                names.append(it.text())
+        names = [self._mgr_table.item(r, 0).text() for r in rows if self._mgr_table.item(r, 0)]
         names = [n for n in names if n]
         if not names:
             return
-        ret = QMessageBox.question(
-            self,
-            "Confirm uninstall",
-            "Uninstall the following packages from the current Python environment?\n\n" + "\n".join(names),
-        )
+        ret = QMessageBox.question(self, "Confirm uninstall", "Uninstall the following packages?\n\n" + "\n".join(names))
         if ret != QMessageBox.StandardButton.Yes:
             return
 
-        def run(log: Callable[[str], None]) -> bool:
+        def run(log, progress):
+            progress(0, 1, "Uninstalling packages…")
             res = pip_uninstall_packages(names, log=log)
+            progress(1, 1, "Uninstall finished" if res.ok else "Uninstall failed")
             return res.ok
 
-        self._btn_uninstall.setEnabled(False)
-        self._mgr_log.clear()
-
         def done(ok: bool, _summary: str):
-            self._btn_uninstall.setEnabled(True)
             self._refresh_manager_table()
             if ok:
                 QMessageBox.information(self, "Uninstall", "Uninstall completed.")
             else:
-                QMessageBox.warning(self, "Uninstall", "Uninstall finished with errors. Review the output log.")
-            self._worker = None
+                QMessageBox.warning(self, "Uninstall", "Uninstall finished with errors.")
 
-        self._worker = WorkerThread(run, "Uninstall")
-        self._worker.log.connect(self._append_mgr_log)
-        self._worker.finished_ok.connect(done)
-        self._worker.start()
+        self._start_worker(run, "Uninstall", on_done=done)

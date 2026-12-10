@@ -791,6 +791,161 @@ def attempt_install_system_toolchain(
     return RunResult(ok=False, returncode=1, command=[])
 
 
+def _find_python() -> str | None:
+    for name in ("python3", "python"):
+        p = shutil.which(name)
+        if not p:
+            continue
+        try:
+            r = subprocess.run(
+                [p, "-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            if r.returncode == 0:
+                return p
+        except Exception:
+            continue
+    py_launcher = shutil.which("py")
+    if py_launcher:
+        try:
+            r = subprocess.run(
+                [py_launcher, "-3", "-c", "import sys; print(sys.executable)"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            if r.returncode == 0 and r.stdout.strip():
+                return r.stdout.strip()
+        except Exception:
+            pass
+    return None
+
+
+def _finalize_python(log: LogFn | None) -> RunResult:
+    py = _find_python()
+    if not py:
+        _log(log, "Python was not found on PATH after the install attempt.")
+        _log(log, "If you just installed it, open a new terminal so PATH updates are visible.")
+        return RunResult(ok=False, returncode=1, command=[])
+    _log(log, f"Python is now available: {py}")
+    ver = run_cmd([py, "--version"], log=log)
+    pip_ver = run_cmd([py, "-m", "pip", "--version"], log=log)
+    if not pip_ver.ok:
+        _log(log, "pip was not detected for this Python. You may need to install/upgrade pip.")
+    return RunResult(ok=True, returncode=0, command=[py, "--version"])
+
+
+def attempt_install_python(
+    os_name: str,
+    is_admin: bool,
+    log: LogFn | None = None,
+    *,
+    scope: str = "user",
+    is_immutable: bool = False,
+) -> RunResult:
+    """Best-effort install of Python 3 (>=3.11) + pip."""
+    existing = _find_python()
+    if existing:
+        _log(log, f"Python already available: {existing}")
+        run_cmd([existing, "--version"], log=log)
+        return RunResult(ok=True, returncode=0, command=[existing, "--version"])
+
+    if os_name == "linux":
+        prefix, err = _privileged_prefix(is_admin)
+        pm = (
+            "apt-get" if shutil.which("apt-get") else
+            "dnf" if shutil.which("dnf") else
+            "pacman" if shutil.which("pacman") else
+            None
+        )
+
+        if pm and scope == "system" and not is_immutable:
+            if err and not is_admin:
+                _log(log, err)
+            else:
+                use_prefix = prefix if prefix is not None else []
+                if pm == "apt-get":
+                    run_cmd_stream(use_prefix + ["apt-get", "update"], log=log)
+                    res = run_cmd_stream(
+                        use_prefix + ["apt-get", "install", "-y", "python3", "python3-pip", "python3-venv"],
+                        log=log,
+                    )
+                elif pm == "dnf":
+                    res = run_cmd_stream(
+                        use_prefix + ["dnf", "install", "-y", "python3", "python3-pip"],
+                        log=log,
+                    )
+                else:
+                    res = run_cmd_stream(
+                        use_prefix + ["pacman", "-Sy", "--needed", "--noconfirm", "python", "python-pip"],
+                        log=log,
+                    )
+                if res.ok or _find_python():
+                    return _finalize_python(log)
+                _log(log, "System package-manager Python install failed; trying a per-user fallback…")
+
+        if is_immutable and shutil.which("rpm-ostree") and scope == "system" and is_admin:
+            res = run_cmd_stream(["rpm-ostree", "install", "-y", "python3", "python3-pip"], log=log)
+            if res.ok:
+                _log(log, "Python installed via rpm-ostree. A reboot may be required.")
+                return RunResult(ok=True, returncode=0, command=["rpm-ostree"])
+
+        brew = find_brew()
+        if brew:
+            _log(log, f"Trying Homebrew: {brew} install python")
+            res = run_cmd_stream([brew, "install", "python"], log=log)
+            if res.ok or _find_python():
+                return _finalize_python(log)
+            _log(log, "Homebrew Python install failed; continuing…")
+
+        _log(log, "Could not install Python automatically.")
+        _log(log, "Manual options:")
+        _log(log, "  - Linux: install python3/python3-pip with your package manager")
+        _log(log, "  - Any:   download from https://www.python.org/downloads/")
+        return RunResult(ok=False, returncode=1, command=[])
+
+    if os_name == "macos":
+        brew = find_brew()
+        if brew:
+            _log(log, f"Trying Homebrew: {brew} install python")
+            res = run_cmd_stream([brew, "install", "python"], log=log)
+            if res.ok or _find_python():
+                return _finalize_python(log)
+        _log(log, "Could not install Python automatically.")
+        _log(log, "Install Homebrew (https://brew.sh) then run: brew install python")
+        _log(log, "Or download Python from https://www.python.org/downloads/macos/")
+        return RunResult(ok=False, returncode=1, command=[])
+
+    if os_name == "windows":
+        if shutil.which("winget"):
+            for pkg_id in ("Python.Python.3.13", "Python.Python.3.12", "Python.Python.3"):
+                _log(log, f"Trying: winget install -e --id {pkg_id}")
+                res = run_cmd_stream(
+                    [
+                        "winget", "install", "-e", "--id", pkg_id,
+                        "--accept-package-agreements", "--accept-source-agreements",
+                    ],
+                    log=log,
+                )
+                if res.ok or _find_python():
+                    return _finalize_python(log)
+            _log(log, "winget Python install attempts failed; continuing…")
+        if shutil.which("choco"):
+            _log(log, "Trying: choco install python -y")
+            res = run_cmd_stream(["choco", "install", "python", "-y"], log=log)
+            if res.ok or _find_python():
+                return _finalize_python(log)
+        _log(log, "Could not install Python automatically.")
+        _log(log, "Download Python from https://www.python.org/downloads/windows/")
+        _log(log, "Or install with: winget install -e --id Python.Python.3.12")
+        return RunResult(ok=False, returncode=1, command=[])
+
+    _log(log, "Unsupported OS for automatic Python install.")
+    return RunResult(ok=False, returncode=1, command=[])
+
+
 def _install_windows_libs(log: LogFn | None) -> None:
     """Best-effort GMP/MPFR/OpenSSL dev libraries on Windows via vcpkg."""
     vcpkg = shutil.which("vcpkg")
